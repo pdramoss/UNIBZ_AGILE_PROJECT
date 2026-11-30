@@ -30,6 +30,8 @@ npm run dev
 
 The API runs at `http://localhost:4000`.
 
+Interactive API documentation is served at `http://localhost:4000/api/docs` while the backend is running. The raw OpenAPI specification is at `http://localhost:4000/api/openapi.json`, which can be imported into Postman or Insomnia.
+
 ### 2. Frontend
 
 Open a **second** PowerShell window in the same extracted project folder:
@@ -95,6 +97,7 @@ Use this checklist during the team's actual verification. Do not mark an item Do
 - Accommodation cards seeded for the prototype are **illustrative demo records only**. They are not real offers, verified prices, live availability or booking functionality.
 - This is an independent student-support prototype, not an official unibz website and not connected to unibz systems.
 - The demo JWT secret is suitable only for local development. Before any public deployment, set a strong secret in `server/.env`, restrict CORS, enable HTTPS, review data protection and security, and remove demo credentials.
+- The API documentation screen (`/api/docs`) and the raw specification (`/api/openapi.json`) describe the complete administrator surface and are local development tools. Disable or access-protect both before any public deployment.
 
 ## Official information used as reference
 
