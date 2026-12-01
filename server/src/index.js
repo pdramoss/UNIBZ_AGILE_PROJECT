@@ -5,6 +5,7 @@ import cors from "cors";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import db from "./db.js";
+import sprint2Routes from "./sprint2.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -55,7 +56,9 @@ function auth(required = true) {
     }
 
     try {
-      req.user = jwt.verify(token, JWT_SECRET);
+      const claims = jwt.verify(token, JWT_SECRET);
+      req.user = db.prepare("SELECT id, role, email FROM users WHERE id=?").get(claims.id);
+      if (!req.user) return res.status(401).json({message:"Account not found."});
       next();
     } catch {
       return res.status(401).json({
@@ -285,95 +288,7 @@ app.put("/api/profile", auth(), (req, res) => {
   });
 });
 
-// University information
-app.get("/api/universities", (_req, res) => {
-  res.json({
-    faculties: [
-      {
-        name: "Economics and Management",
-        campus: "Bolzano",
-        focus:
-          "Economics, management, business and related social sciences."
-      },
-      {
-        name: "Design and Art",
-        campus: "Bolzano",
-        focus:
-          "Design, visual communication, art and creative practice."
-      },
-      {
-        name: "Agricultural, Environmental and Food Sciences",
-        campus: "Bolzano",
-        focus:
-          "Agriculture, environment, food and sustainability."
-      },
-      {
-        name: "Engineering",
-        campus: "NOI Techpark, Bolzano",
-        focus:
-          "Engineering, technology and applied innovation."
-      },
-      {
-        name: "Education",
-        campus: "Bressanone",
-        focus:
-          "Education, learning, social and pedagogical fields."
-      }
-    ],
-
-    campuses: [
-      {
-        name: "Bolzano / Bozen – Main Campus",
-        detail:
-          "City-centre campus with several faculties and university services."
-      },
-      {
-        name: "NOI Techpark – Bolzano",
-        detail:
-          "Innovation and research environment; home to the Faculty of Engineering."
-      },
-      {
-        name: "Bressanone / Brixen",
-        detail:
-          "Campus of the Faculty of Education."
-      },
-      {
-        name: "Brunico / Bruneck",
-        detail:
-          "Location for Tourism, Sport and Event Management study programmes."
-      }
-    ],
-
-    languages: [
-      "German",
-      "Italian",
-      "English"
-    ],
-
-    note:
-      "Study programmes, admission requirements and course languages can change. Always confirm details on the official unibz website."
-  });
-});
-
-// Accommodation
-app.get("/api/accommodation", (_req, res) => {
-  const rows = db
-    .prepare(
-      `SELECT
-        id,
-        title,
-        location,
-        price,
-        type,
-        description,
-        source_note AS sourceNote
-       FROM accommodation
-       ORDER BY id`
-    )
-    .all();
-
-  res.json(rows);
-});
+app.use('/api', sprint2Routes(auth(), adminOnly));
 
 // Admin summary
 app.get(

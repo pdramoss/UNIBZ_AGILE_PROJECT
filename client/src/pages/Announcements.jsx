@@ -1,0 +1,4 @@
+import React,{useEffect,useState} from 'react';
+import PageHero from '../components/layout/PageHero';
+import {request} from '../api';
+export default function Announcements(){const [rows,setRows]=useState(null),[error,setError]=useState('');useEffect(()=>{request('/announcements').then(setRows).catch(e=>setError(e.message));},[]);return <><PageHero kicker="UNIVERSITY UPDATES" title={<>Stay <em>informed.</em></>} subtitle="Read the latest announcements published by platform administrators."/><section className="section content-section">{error?<p role="alert">{error}</p>:!rows?<p>Loading announcements…</p>:rows.length===0?<p>No announcements available.</p>:<div className="s2-table">{rows.map(a=><article className="s2-panel" key={a.id}><span className="section-kicker">{a.created_at.slice(0,10)}</span><h2>{a.title}</h2><p className="s2-description">{a.description}</p></article>)}</div>}</section></>}

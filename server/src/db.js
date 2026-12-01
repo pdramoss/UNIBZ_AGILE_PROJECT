@@ -1,3 +1,5 @@
+import defaults from "./universityDefaults.js";
+import { campusCatalog } from "./campusDefaults.js";
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
@@ -32,3 +34,19 @@ CREATE TABLE IF NOT EXISTS accommodation (
 `);
 
 export default db;
+
+// Sprint 2 additive migration; existing accounts and listings remain intact.
+if (!db.prepare('PRAGMA table_info(accommodation)').all().some(c=>c.name==='contact')) db.exec("ALTER TABLE accommodation ADD COLUMN contact TEXT NOT NULL DEFAULT ''");
+db.exec(`CREATE TABLE IF NOT EXISTS university_information (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, location TEXT DEFAULT '', url TEXT DEFAULT '', image TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS announcements (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);`);
+db.transaction(()=>{
+  if(db.prepare('SELECT name FROM migrations WHERE name=?').get('sprint2-content')) return;
+  const add=db.prepare('INSERT INTO university_information(category,title,description,location,url,image) VALUES (?,?,?,?,?,?)');
+  for(const f of defaults.faculties) add.run('Faculty',f.name,f.focus,f.campus,'','');
+  for(const c of campusCatalog) add.run('Campus',c.name,c.detail,c.tags,c.officialUrl,c.image);
+  add.run('Student resources','Admissions and applications','Find programme-specific admission requirements and application deadlines.','','https://www.unibz.it/en/applicants/','');
+  add.run('Student resources','Services for students','Explore university services and practical information.','','https://www.unibz.it/en/','');
+  add.run('Student resources','Study and campus resources','Find official study information, contacts and procedures.','','https://www.unibz.it/en/','');
+  db.prepare('INSERT INTO migrations VALUES (?)').run('sprint2-content');
+})();

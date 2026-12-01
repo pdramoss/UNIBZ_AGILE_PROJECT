@@ -109,3 +109,6 @@ Use this checklist during the team's actual verification. Do not mark an item Do
 - Accommodation appears before Student Guide in the main navigation.
 - Registration now requires a capital-starting name, strong password (8+ characters, uppercase, number, symbol), and password confirmation.
 - Profile editing formats study-programme names automatically and provides programme suggestions.
+
+## Sprint 2
+See [Sprint 2 scope, setup and acceptance checks](SPRINT2_SCOPE_AND_CHANGES.md). The Admin navigation appears after signing in as an administrator. The database is created locally and is not included in the Sprint 2 archive. Existing local databases are migrated without dropping tables.

@@ -17,6 +17,9 @@ import University from "./pages/University";
 import Guide from "./pages/Guide";
 import Housing from "./pages/Housing";
 import Profile from "./pages/Profile";
+import Admin from "./pages/Admin";
+import Announcements from "./pages/Announcements";
+import AccommodationDetails from "./pages/AccommodationDetails";
 
 import AuthModal from "./components/auth/AuthModal";
 import SignInPrompt from "./components/auth/SignInPrompt";
@@ -25,10 +28,11 @@ import SignInPrompt from "./components/auth/SignInPrompt";
 const official = "https://www.unibz.it/en/";
 
 export default function App() {
-  const validPages = ["home", "university", "guide", "housing", "profile"];
+  const validPages = ["home", "university", "guide", "housing", "profile", "announcements", "admin"];
+  const isValid = key => validPages.includes(key) || /^housing\/\d+$/.test(key);
   const pageFromHash = () => {
     const key = window.location.hash.replace(/^#\/?/, "") || "home";
-    return validPages.includes(key) ? key : "not-found";
+    return isValid(key) ? key : "not-found";
   };
   const [page, setPage] = useState(pageFromHash);
   const [user, setUser] = useState(null);
@@ -69,6 +73,11 @@ export default function App() {
     }
   }, []);
 
+  const refreshContent = async () => {
+    const [u,h] = await Promise.all([request("/universities"),request("/accommodation")]);
+    setUniversity(u); setHousing(h);
+  };
+
   // Display notification
   const notify = (message) => {
     setToast(message);
@@ -77,7 +86,7 @@ export default function App() {
 
   // Navigate between pages
   const navigate = (next) => {
-    if (!validPages.includes(next)) next = "not-found";
+    if (!isValid(next)) next = "not-found";
     setPage(next);
     if (window.location.hash !== `#/${next}`) window.location.hash = `/${next}`;
     setMobileOpen(false);
@@ -115,7 +124,7 @@ export default function App() {
           </button>
 
           <nav className={`nav-links ${mobileOpen ? "open" : ""}`}>
-            {sections.map(([label, key]) => (
+            {[...sections, ...(user?.role === "admin" ? [["Admin", "admin"]] : [])].map(([label, key]) => (
               <button
                 key={key}
                 className={
@@ -184,7 +193,7 @@ export default function App() {
           <div className="breadcrumbs" aria-label="Breadcrumb">
             <button onClick={() => navigate("home")}>Home</button>
             <span aria-hidden="true">/</span>
-            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",profile:"My Profile"})[page]}</strong>
+            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",profile:"My Profile",admin:"Administration",announcements:"Announcements"})[page] || "Accommodation details"}</strong>
           </div>
         )}
         {page === "not-found" && (
@@ -212,9 +221,12 @@ export default function App() {
         {page === "guide" && <Guide />}
 
         {page === "housing" && (
-          <Housing items={housing} />
+          <Housing items={housing} navigate={navigate} />
         )}
 
+        {page === "announcements" && <Announcements />}
+        {page.startsWith("housing/") && <AccommodationDetails id={page.split("/")[1]} navigate={navigate} />}
+        {page === "admin" && (user?.role === "admin" ? <Admin onChanged={refreshContent}/> : <section className="section content-section"><h2>Administrator access required.</h2></section>)}
         {page === "profile" && (
           user ? (
             <Profile
@@ -306,7 +318,7 @@ export default function App() {
           onAuth={(authenticatedUser) => {
             setUser(authenticatedUser);
             setAuthOpen(false);
-            navigate("profile");
+            navigate(authenticatedUser.role === "admin" ? "admin" : "profile");
 
             notify(
               `Welcome, ${authenticatedUser.name.split(" ")[0]}!`
