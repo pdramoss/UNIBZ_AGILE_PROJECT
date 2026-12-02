@@ -4,8 +4,10 @@ import express from "express";
 import cors from "cors";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import swaggerUi from "swagger-ui-express";
 import db from "./db.js";
 import sprint2Routes from "./sprint2.js";
+import openapi from "./openapi.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -27,6 +29,20 @@ app.use(
 );
 
 app.use(express.json());
+
+// API documentation (Swagger UI)
+app.use(
+  "/api/docs",
+  swaggerUi.serve,
+  swaggerUi.setup(openapi, {
+    customSiteTitle: "OuterHeaven API"
+  })
+);
+
+// Machine-readable specification
+app.get("/api/openapi.json", (_req, res) => {
+  res.json(openapi);
+});
 
 // Safe user data (never expose password hash)
 const safeUser = (u) => ({
