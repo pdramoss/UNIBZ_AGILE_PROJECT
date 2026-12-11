@@ -12,7 +12,7 @@ const priceValue = value => {
   const match = String(value).trim().match(/^(?:€\s*)?(\d+(?:[.,]\d{1,2})?)(?:\s*€)?(?:\s*\/\s*month)?$/i);
   return match ? Number(match[1].replace(',','.')) : NaN;
 };
-const listing = row => ({...row, sourceNote:row.source_note, monthlyPrice:priceValue(row.price)});
+export const listing = row => ({...row, sourceNote:row.source_note, monthlyPrice:priceValue(row.price)});
 export default function sprint2Routes(auth, adminOnly) {
   const router = express.Router();
   router.get('/universities', (_req,res) => {

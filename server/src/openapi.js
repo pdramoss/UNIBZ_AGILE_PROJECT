@@ -147,6 +147,7 @@ export default {
     { name: "Auth", description: "Registration, sign-in and session restore. Tokens are JWTs valid for 8 hours." },
     { name: "Profile", description: "The signed-in user's own profile. No route takes a user id." },
     { name: "Content", description: "Public reads for the student-facing pages." },
+    { name: "Favourites", description: "The signed-in user's saved accommodation." },
     { name: "Admin", description: "Content management. Requires an administrator token." }
   ],
 
@@ -316,6 +317,54 @@ export default {
       }
     },
 
+    "/favourites": {
+      get: {
+        tags: ["Favourites"],
+        summary: "List saved accommodation",
+        operationId: "listFavourites",
+        security: secured,
+        responses: {
+          200: jsonResponse("Saved listings, newest first.", arrayOf("Listing")),
+          401: errorResponse("Sign-in required.")
+        }
+      }
+    },
+
+    "/favourites/{id}": {
+      parameters: [{
+        name: "id",
+        in: "path",
+        required: true,
+        description: "Accommodation id.",
+        schema: {type: "integer", minimum: 1}
+      }],
+      put: {
+        tags: ["Favourites"],
+        summary: "Save accommodation",
+        description: "Idempotent; saving the same listing again has no effect.",
+        operationId: "saveFavourite",
+        security: secured,
+        responses: {
+          200: jsonResponse("Saved.", ref("FavouriteStatus")),
+          400: errorResponse("Invalid accommodation id."),
+          401: errorResponse("Sign-in required."),
+          404: errorResponse("Accommodation not found.")
+        }
+      },
+      delete: {
+        tags: ["Favourites"],
+        summary: "Remove saved accommodation",
+        description: "Idempotent; removing a listing that is not saved succeeds.",
+        operationId: "removeFavourite",
+        security: secured,
+        responses: {
+          200: jsonResponse("Removed.", ref("FavouriteStatus")),
+          400: errorResponse("Invalid accommodation id."),
+          401: errorResponse("Sign-in required.")
+        }
+      }
+    },
+
     "/announcements": {
       get: {
         tags: ["Content"],
@@ -378,6 +427,12 @@ export default {
           message: { type: "string", example: "Saved." }
         },
         required: ["message"]
+      },
+
+      FavouriteStatus: {
+        type: "object",
+        properties: {saved: {type: "boolean"}},
+        required: ["saved"]
       },
 
       CreatedId: {

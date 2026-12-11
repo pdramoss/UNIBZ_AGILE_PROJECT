@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS accommodation (
   description TEXT NOT NULL,
   source_note TEXT NOT NULL DEFAULT 'Demo listing — verify availability and price independently'
 );
+CREATE TABLE IF NOT EXISTS favourites (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  accommodation_id INTEGER NOT NULL REFERENCES accommodation(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, accommodation_id)
+);
 `);
 
 export default db;
