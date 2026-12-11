@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import swaggerUi from "swagger-ui-express";
 import db from "./db.js";
-import sprint2Routes from "./sprint2.js";
+import sprint2Routes, { listing } from "./sprint2.js";
 import openapi from "./openapi.js";
 
 const app = express();
@@ -305,6 +305,38 @@ app.put("/api/profile", auth(), (req, res) => {
 });
 
 app.use('/api', sprint2Routes(auth(), adminOnly));
+
+const favouriteId = (value) => {
+  const id = Number(value);
+  return /^\d+$/.test(value) && Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+app.get("/api/favourites", auth(), (req, res) => {
+  const listings = db.prepare(`
+    SELECT a.* FROM favourites f
+    JOIN accommodation a ON a.id = f.accommodation_id
+    WHERE f.user_id = ?
+    ORDER BY f.created_at DESC, a.id DESC
+  `).all(req.user.id);
+  res.json(listings.map(listing));
+});
+
+app.put("/api/favourites/:id", auth(), (req, res) => {
+  const id = favouriteId(req.params.id);
+  if (!id) return res.status(400).json({message: "Invalid accommodation ID."});
+  if (!db.prepare("SELECT id FROM accommodation WHERE id=?").get(id)) {
+    return res.status(404).json({message: "Accommodation not found."});
+  }
+  db.prepare("INSERT OR IGNORE INTO favourites (user_id, accommodation_id) VALUES (?, ?)").run(req.user.id, id);
+  res.json({saved: true});
+});
+
+app.delete("/api/favourites/:id", auth(), (req, res) => {
+  const id = favouriteId(req.params.id);
+  if (!id) return res.status(400).json({message: "Invalid accommodation ID."});
+  db.prepare("DELETE FROM favourites WHERE user_id=? AND accommodation_id=?").run(req.user.id, id);
+  res.json({saved: false});
+});
 
 // Admin summary
 app.get(
