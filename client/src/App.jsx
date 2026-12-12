@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -28,7 +28,7 @@ import SignInPrompt from "./components/auth/SignInPrompt";
 const official = "https://www.unibz.it/en/";
 
 export default function App() {
-  const validPages = ["home", "university", "guide", "housing", "profile", "announcements", "admin"];
+  const validPages = ["home", "university", "guide", "housing", "favourites", "profile", "announcements", "admin"];
   const isValid = key => validPages.includes(key) || /^housing\/\d+$/.test(key);
   const pageFromHash = () => {
     const key = window.location.hash.replace(/^#\/?/, "") || "home";
@@ -43,6 +43,13 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [university, setUniversity] = useState(null);
   const [housing, setHousing] = useState([]);
+  const [favourites, setFavourites] = useState([]);
+  const [favouritesLoading, setFavouritesLoading] = useState(false);
+  const [authReady, setAuthReady] = useState(!localStorage.getItem("oh_token"));
+  const [busyIds, setBusyIds] = useState(new Set());
+  const pendingIds = useRef(new Set());
+  const authReturnPage = useRef(null);
+  const session = useRef(0);
 
   // Keep the visible page in sync with browser navigation and direct links.
   useEffect(() => {
@@ -69,9 +76,25 @@ export default function App() {
         .then((data) => setUser(data.user))
         .catch(() => {
           localStorage.removeItem("oh_token");
-        });
+        })
+        .finally(() => setAuthReady(true));
     }
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setFavourites([]);
+      setFavouritesLoading(false);
+      return;
+    }
+    let active = true;
+    setFavouritesLoading(true);
+    request("/favourites")
+      .then(items => { if (active) setFavourites(items); })
+      .catch(error => { if (active) notify(error.message); })
+      .finally(() => { if (active) setFavouritesLoading(false); });
+    return () => { active = false; };
+  }, [user?.id]);
 
   const refreshContent = async () => {
     const [u,h] = await Promise.all([request("/universities"),request("/accommodation")]);
@@ -98,12 +121,44 @@ export default function App() {
 
   // Sign out
   const logout = () => {
+    session.current++;
     localStorage.removeItem("oh_token");
     setUser(null);
     setProfile(null);
+    pendingIds.current.clear();
+    setBusyIds(new Set());
     navigate("home");
     notify("You have been signed out.");
   };
+
+  const toggleFavourite = async (item) => {
+    if (!authReady) return;
+    if (!user) {
+      authReturnPage.current = page;
+      setAuthMode("login");
+      setAuthOpen(true);
+      return;
+    }
+    if (favouritesLoading || pendingIds.current.has(item.id)) return;
+    const saved = favourites.some(x => x.id === item.id);
+    const currentSession = session.current;
+    pendingIds.current.add(item.id);
+    setBusyIds(new Set(pendingIds.current));
+    try {
+      await request(`/favourites/${item.id}`, {method: saved ? "DELETE" : "PUT"});
+      if (session.current !== currentSession) return;
+      setFavourites(previous => saved ? previous.filter(x => x.id !== item.id) : [item, ...previous.filter(x => x.id !== item.id)]);
+      notify(saved ? "Removed from favourites." : "Saved to favourites.");
+    } catch (error) {
+      if (session.current === currentSession) notify(error.message);
+    } finally {
+      if (session.current === currentSession) {
+        pendingIds.current.delete(item.id);
+        setBusyIds(new Set(pendingIds.current));
+      }
+    }
+  };
+  const savedIds = new Set(favourites.map(item => item.id));
 
   return (
     <div className="app-shell">
@@ -193,7 +248,7 @@ export default function App() {
           <div className="breadcrumbs" aria-label="Breadcrumb">
             <button onClick={() => navigate("home")}>Home</button>
             <span aria-hidden="true">/</span>
-            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",profile:"My Profile",admin:"Administration",announcements:"Announcements"})[page] || "Accommodation details"}</strong>
+            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",favourites:"Favourites",profile:"My Profile",admin:"Administration",announcements:"Announcements"})[page] || "Accommodation details"}</strong>
           </div>
         )}
         {page === "not-found" && (
@@ -221,11 +276,18 @@ export default function App() {
         {page === "guide" && <Guide />}
 
         {page === "housing" && (
-          <Housing items={housing} navigate={navigate} />
+          <Housing key="housing" items={housing} navigate={navigate} savedIds={savedIds} busyIds={busyIds} favouritesLoading={!authReady || (!!user && favouritesLoading)} onToggle={toggleFavourite} />
+        )}
+
+        {page === "favourites" && (
+          !authReady ? <section className="section content-section"><p>Loading your account…</p></section> :
+          !user ? <section className="section sign-prompt"><h2>Sign in to see your favourites.</h2><p>Save accommodation and return to your shortlist whenever you sign in.</p><button className="btn btn-primary" onClick={() => {authReturnPage.current = "favourites"; setAuthMode("login"); setAuthOpen(true);}}>Sign in or register</button></section> :
+          favouritesLoading ? <section className="section content-section"><p>Loading your favourites…</p></section> :
+          <Housing key="favourites" items={favourites} navigate={navigate} favourites savedIds={savedIds} busyIds={busyIds} onToggle={toggleFavourite} />
         )}
 
         {page === "announcements" && <Announcements />}
-        {page.startsWith("housing/") && <AccommodationDetails id={page.split("/")[1]} navigate={navigate} />}
+        {page.startsWith("housing/") && <AccommodationDetails id={page.split("/")[1]} navigate={navigate} savedIds={savedIds} busyIds={busyIds} favouritesLoading={!authReady || (!!user && favouritesLoading)} onToggle={toggleFavourite} />}
         {page === "admin" && (user?.role === "admin" ? <Admin onChanged={refreshContent}/> : <section className="section content-section"><h2>Administrator access required.</h2></section>)}
         {page === "profile" && (
           user ? (
@@ -275,6 +337,9 @@ export default function App() {
             <button onClick={() => navigate("housing")}>
               Accommodation
             </button>
+            <button onClick={() => navigate("favourites")}>
+              Favourites
+            </button>
           </div>
 
           <div className="footer-links">
@@ -316,9 +381,11 @@ export default function App() {
           mode={authMode}
           close={() => setAuthOpen(false)}
           onAuth={(authenticatedUser) => {
+            session.current++;
             setUser(authenticatedUser);
             setAuthOpen(false);
-            navigate(authenticatedUser.role === "admin" ? "admin" : "profile");
+            navigate(authReturnPage.current || (authenticatedUser.role === "admin" ? "admin" : "profile"));
+            authReturnPage.current = null;
 
             notify(
               `Welcome, ${authenticatedUser.name.split(" ")[0]}!`
