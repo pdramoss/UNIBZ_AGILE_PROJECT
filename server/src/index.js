@@ -7,6 +7,7 @@ import jwt from "jsonwebtoken";
 import swaggerUi from "swagger-ui-express";
 import db from "./db.js";
 import sprint2Routes, { listing } from "./sprint2.js";
+import sprint3Routes from "./sprint3.js";
 import openapi from "./openapi.js";
 
 const app = express();
@@ -305,6 +306,7 @@ app.put("/api/profile", auth(), (req, res) => {
 });
 
 app.use('/api', sprint2Routes(auth(), adminOnly));
+app.use('/api', sprint3Routes(auth(), adminOnly));
 
 const resourceId = (value) => {
   const id = Number(value);
@@ -315,7 +317,7 @@ app.get("/api/favourites", auth(), (req, res) => {
   const listings = db.prepare(`
     SELECT a.* FROM favourites f
     JOIN accommodation a ON a.id = f.accommodation_id
-    WHERE f.user_id = ?
+    WHERE f.user_id = ? AND a.archived=0
     ORDER BY f.created_at DESC, a.id DESC
   `).all(req.user.id);
   res.json(listings.map(listing));
@@ -324,7 +326,7 @@ app.get("/api/favourites", auth(), (req, res) => {
 app.put("/api/favourites/:id", auth(), (req, res) => {
   const id = resourceId(req.params.id);
   if (!id) return res.status(400).json({message: "Invalid accommodation ID."});
-  if (!db.prepare("SELECT id FROM accommodation WHERE id=?").get(id)) {
+  if (!db.prepare("SELECT id FROM accommodation WHERE id=? AND archived=0").get(id)) {
     return res.status(404).json({message: "Accommodation not found."});
   }
   db.prepare("INSERT OR IGNORE INTO favourites (user_id, accommodation_id) VALUES (?, ?)").run(req.user.id, id);
@@ -341,9 +343,7 @@ app.delete("/api/favourites/:id", auth(), (req, res) => {
 // Notifications — student
 // Every read and write is scoped by recipient_id in the SQL itself, so one
 // student can neither see nor touch another's messages.
-
 const senderName = (name) => name || "A platform administrator";
-
 app.get(
   "/api/notifications",
   auth(),
@@ -351,49 +351,40 @@ app.get(
     // LEFT JOIN: sender_id is nullable, so a deleted administrator must not
     // take the students' messages with it.
     const rows = db.prepare(`
-      SELECT n.id, b.title, b.description, b.created_at, n.read_at, u.name AS sender
+      SELECT n.id, b.title, b.description, b.created_at, n.read_at, b.inquiry_id, b.kind, u.name AS sender
       FROM notifications n
       JOIN notification_batches b ON b.id = n.batch_id
       LEFT JOIN users u ON u.id = b.sender_id
       WHERE n.recipient_id = ?
-      ORDER BY b.id DESC
+      ORDER BY b.created_at DESC, b.id DESC
     `).all(req.user.id);
-
     res.json(rows.map((row) => ({...row, sender: senderName(row.sender)})));
   }
 );
-
 app.put(
   "/api/notifications/:id/read",
   auth(),
   (req, res) => {
     const id = resourceId(req.params.id);
     if (!id) return res.status(400).json({message: "Invalid notification ID."});
-
     db
       .prepare("UPDATE notifications SET read_at = CURRENT_TIMESTAMP WHERE id=? AND recipient_id=? AND read_at IS NULL")
       .run(id, req.user.id);
-
     // A repeat call changes no rows, so `changes` cannot tell "already read"
     // from "not yours". Ask separately, and answer a stranger's id exactly as
     // an unknown one.
     const own = db.prepare("SELECT id FROM notifications WHERE id=? AND recipient_id=?").get(id, req.user.id);
     if (!own) return res.status(404).json({message: "Notification not found."});
-
     res.json({read: true});
   }
 );
-
 // Notifications — administrator
 // The sender comes from the verified token and the recipients from a filter the
 // administrator applied, so these do not fit the generated CRUD loop in sprint2.js.
-
-
 const notificationText = (value) => {
   const text = typeof value === "string" ? value.trim() : "";
   return text && text.length <= 5000 ? text : null;
 };
-
 app.get(
   "/api/admin/students",
   auth(),
@@ -406,7 +397,6 @@ app.get(
     );
   }
 );
-
 app.get(
   "/api/admin/notifications",
   auth(),
@@ -418,13 +408,12 @@ app.get(
         (SELECT COUNT(*) FROM notifications n WHERE n.batch_id = b.id AND n.read_at IS NOT NULL) AS "read"
       FROM notification_batches b
       LEFT JOIN users u ON u.id = b.sender_id
+      WHERE b.kind = 'direct'
       ORDER BY b.id DESC
     `).all();
-
     res.json(batches.map((b) => ({...b, sender: senderName(b.sender)})));
   }
 );
-
 app.post(
   "/api/admin/notifications",
   auth(),
@@ -432,59 +421,47 @@ app.post(
   (req, res) => {
     const title = notificationText(req.body?.title);
     const description = notificationText(req.body?.description);
-
     if (!title || !description) {
       return res.status(400).json({
         message: "Enter a title and a description of up to 5000 characters."
       });
     }
-
     if (!Array.isArray(req.body?.recipientIds) || req.body.recipientIds.length === 0) {
       return res.status(400).json({
         message: "Select at least one student."
       });
     }
-
     const parsed = req.body.recipientIds.map(resourceId);
-
     if (parsed.some((id) => id === null)) {
       return res.status(400).json({
         message: "One or more recipients are not valid."
       });
     }
-
     // Duplicates would pass validation and then violate UNIQUE (batch_id,
     // recipient_id) inside the transaction, surfacing as a 500.
     const recipientIds = [...new Set(parsed)];
-
     const students = db
       .prepare(`SELECT COUNT(*) AS count FROM users WHERE role='student' AND id IN (${recipientIds.map(() => "?").join(",")})`)
       .get(...recipientIds).count;
-
     if (students !== recipientIds.length) {
       return res.status(400).json({
         message: "One or more recipients are not students."
       });
     }
-
     const send = db.transaction(() => {
       const batchId = db
         .prepare("INSERT INTO notification_batches (sender_id,title,description) VALUES (?,?,?)")
         .run(req.user.id, title, description).lastInsertRowid;
-
       const copy = db.prepare("INSERT INTO notifications (batch_id,recipient_id) VALUES (?,?)");
       for (const recipientId of recipientIds) copy.run(batchId, recipientId);
-
       return Number(batchId);
     });
-
     res.status(201).json({
       id: send(),
       recipients: recipientIds.length
     });
   }
 );
-
 app.delete(
   "/api/admin/notifications/:id",
   auth(),
@@ -492,10 +469,8 @@ app.delete(
   (req, res) => {
     const id = resourceId(req.params.id);
     if (!id) return res.status(400).json({message: "Invalid notification ID."});
-
-    const removed = db.prepare("DELETE FROM notification_batches WHERE id=?").run(id).changes;
+    const removed = db.prepare("DELETE FROM notification_batches WHERE id=? AND kind='direct'").run(id).changes;
     if (!removed) return res.status(404).json({message: "Notification not found."});
-
     res.json({message: "Notification retracted."});
   }
 );

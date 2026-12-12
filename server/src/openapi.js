@@ -148,7 +148,8 @@ export default {
     { name: "Profile", description: "The signed-in user's own profile. No route takes a user id." },
     { name: "Content", description: "Public reads for the student-facing pages." },
     { name: "Favourites", description: "The signed-in user's saved accommodation." },
-    { name: "Notifications", description: "Messages an administrator addressed to the signed-in student." },
+    { name: "Inquiries", description: "Student inquiry workflow and status management." },
+    { name: "Notifications", description: "Direct administrator messages and inquiry updates for the signed-in student." },
     { name: "Admin", description: "Content management. Requires an administrator token." }
   ],
 
@@ -366,6 +367,42 @@ export default {
       }
     },
 
+    "/announcements": {
+      get: {
+        tags: ["Content"],
+        summary: "List announcements",
+        description: "Newest first. Returns a bare array.",
+        operationId: "listAnnouncements",
+        responses: {
+          200: jsonResponse("Announcements, newest first.", arrayOf("Announcement"))
+        }
+      }
+    },
+
+    // Sprint 3: accommodation inquiries and notification adapter.
+    "/inquiries": {
+      get: {tags:["Inquiries"], summary:"List my inquiries", security:secured, responses:{200:jsonResponse("Own inquiries.",arrayOf("Inquiry")),401:errorResponse("Sign in required."),403:errorResponse("Student access required.")}},
+      post: {tags:["Inquiries"], summary:"Send an accommodation inquiry", security:secured, requestBody:jsonBody({type:"object",required:["accommodationId","message"],properties:{accommodationId:{type:"integer",minimum:1},message:{type:"string",minLength:1,maxLength:2000}}}), responses:{201:jsonResponse("Inquiry sent successfully.",ref("InquiryResult")),400:errorResponse("Invalid listing ID or message."),401:errorResponse("Sign in required."),403:errorResponse("Student access required."),404:errorResponse("Accommodation not found."),409:errorResponse("Open inquiry already exists.")}}
+    },
+    "/inquiries/{id}": {
+      parameters:[{name:"id",in:"path",required:true,schema:{type:"integer",minimum:1}}],
+      get:{tags:["Inquiries"],summary:"Get my inquiry",security:secured,responses:{200:jsonResponse("Own inquiry.",ref("Inquiry")),400:errorResponse("Invalid ID."),401:errorResponse("Sign in required."),403:errorResponse("Student access required."),404:errorResponse("Inquiry not found or not owned by caller.")}}
+    },
+    "/admin/inquiries": {
+      get:{tags:["Inquiries","Admin"],summary:"List received inquiries",security:secured,responses:{200:jsonResponse("Received inquiries with student details.",arrayOf("AdminInquiry")),401:errorResponse("Sign in required."),403:errorResponse("Administrator access required.")}}
+    },
+    "/admin/inquiries/{id}": {
+      parameters:[{name:"id",in:"path",required:true,schema:{type:"integer",minimum:1}}],
+      patch:{tags:["Inquiries","Admin"],summary:"Update inquiry status",description:"A real status change creates or refreshes one unread inquiry notification atomically. An unchanged status creates none. Send a reply to mark Answered.",security:secured,requestBody:jsonBody({type:"object",required:["status"],properties:{status:{type:"string",enum:["pending","in_progress","answered","handled"]}}}),responses:{200:jsonResponse("Updated inquiry.",ref("InquiryResult")),400:errorResponse("Invalid ID or status."),401:errorResponse("Sign in required."),403:errorResponse("Administrator access required."),404:errorResponse("Inquiry not found."),409:errorResponse("Invalid status transition or another open inquiry.")}}
+    },
+    "/inquiries/{id}/messages": {
+      parameters:[{name:"id",in:"path",required:true,schema:{type:"integer",minimum:1}}],
+      post:{tags:["Inquiries"],summary:"Student adds a conversation message",security:secured,requestBody:jsonBody({type:"object",required:["message"],properties:{message:{type:"string",minLength:1,maxLength:2000}}}),responses:{201:jsonResponse("Reply sent.",ref("InquiryResult")),400:errorResponse("Invalid message or ID."),401:errorResponse("Sign in required."),403:errorResponse("Access denied."),404:errorResponse("Inquiry not found."),409:errorResponse("Inquiry resolved.")}}
+    },
+    "/admin/inquiries/{id}/messages": {
+      parameters:[{name:"id",in:"path",required:true,schema:{type:"integer",minimum:1}}],
+      post:{tags:["Inquiries"],summary:"Admin adds a conversation message",security:secured,requestBody:jsonBody({type:"object",required:["message"],properties:{message:{type:"string",minLength:1,maxLength:2000}}}),responses:{201:jsonResponse("Reply sent.",ref("InquiryResult")),400:errorResponse("Invalid message or ID."),401:errorResponse("Sign in required."),403:errorResponse("Access denied."),404:errorResponse("Inquiry not found."),409:errorResponse("Inquiry resolved.")}}
+    },
     // --------------------------------------------------------- Notifications
     "/notifications": {
       get: {
@@ -380,7 +417,6 @@ export default {
         }
       }
     },
-
     "/notifications/{id}/read": {
       parameters: [{
         name: "id",
@@ -404,18 +440,6 @@ export default {
       }
     },
 
-    "/announcements": {
-      get: {
-        tags: ["Content"],
-        summary: "List announcements",
-        description: "Newest first. Returns a bare array.",
-        operationId: "listAnnouncements",
-        responses: {
-          200: jsonResponse("Announcements, newest first.", arrayOf("Announcement"))
-        }
-      }
-    },
-
     // ----------------------------------------------------------------- Admin
     ...adminPaths("accommodation", "accommodation", "AccommodationRow", "AccommodationInput"),
     ...adminPaths("university", "university information", "UniversityInformation", "UniversityInput"),
@@ -435,7 +459,6 @@ export default {
         }
       }
     },
-
     "/admin/notifications": {
       get: {
         tags: ["Admin"],
@@ -464,7 +487,6 @@ export default {
         }
       }
     },
-
     "/admin/notifications/{id}": {
       parameters: [{
         name: "id",
@@ -488,7 +510,6 @@ export default {
         }
       }
     },
-
     "/admin/summary": {
       get: {
         tags: ["Admin"],
@@ -517,6 +538,77 @@ export default {
     },
 
     schemas: {
+      Inquiry: {type:"object",required:["id","user_id","accommodation_id","accommodation_title","message","status","created_at","updated_at"],properties:{id:{type:"integer"},user_id:{type:"integer"},accommodation_id:{type:["integer","null"]},accommodation_title:{type:"string"},message:{type:"string"},status:{type:"string",enum:["pending","in_progress","answered","handled"]},created_at:{type:"string"},updated_at:{type:"string"},messages:{type:"array",items:{type:"object",properties:{id:{type:"integer"},sender_role:{type:"string",enum:["student","admin"]},message:{type:"string"},created_at:{type:"string"}}}}}},
+      AdminInquiry:{allOf:[ref("Inquiry"),{type:"object",required:["student_name","student_email"],properties:{student_name:{type:"string"},student_email:{type:"string"}}}]},
+      InquiryResult:{type:"object",required:["message","inquiry"],properties:{message:{type:"string"},inquiry:ref("Inquiry")}},
+      Notification: {
+        type: "object",
+        description: "One recipient's copy of a send, flattened with the send's text.",
+        properties: {
+          id: {type: "integer"},
+          title: {type: "string"},
+          description: {type: "string"},
+          sender: {type: "string", description: "The administrator's name, or \"A platform administrator.\" once that account is gone."},
+          created_at: {type: "string"},
+          inquiry_id: {type: ["integer", "null"]},
+          kind: {type: "string", enum:["direct","inquiry"]},
+          read_at: {type: ["string", "null"], description: "Null until the student opens it; the first timestamp is kept."}
+        },
+        required: ["id", "title", "description", "sender", "created_at", "read_at"]
+      },
+      NotificationBatch: {
+        type: "object",
+        description: "A send, as the administration screen lists it.",
+        properties: {
+          id: {type: "integer"},
+          title: {type: "string"},
+          description: {type: "string"},
+          created_at: {type: "string"},
+          sender: {type: "string"},
+          recipients: {type: "integer"},
+          read: {type: "integer"}
+        },
+        required: ["id", "title", "description", "created_at", "sender", "recipients", "read"]
+      },
+      NotificationInput: {
+        type: "object",
+        properties: {
+          title: {type: "string", maxLength: 5000},
+          description: {type: "string", maxLength: 5000},
+          recipientIds: {
+            type: "array",
+            minItems: 1,
+            items: {type: "integer", minimum: 1},
+            description: "Student ids. Duplicates are de-duplicated; any id that is not a student rejects the whole send."
+          }
+        },
+        required: ["title", "description", "recipientIds"]
+      },
+      SentNotification: {
+        type: "object",
+        properties: {
+          id: {type: "integer", description: "The send's id."},
+          recipients: {type: "integer", description: "Copies written, after de-duplication."}
+        },
+        required: ["id", "recipients"]
+      },
+      StudentSummary: {
+        type: "object",
+        description: "A student as the administration screen sees them. Never carries role or password_hash.",
+        properties: {
+          id: {type: "integer"},
+          name: {type: "string"},
+          email: {type: "string"},
+          programme: {type: "string", description: "Free text the student typed; may be empty."},
+          campus: {type: "string", description: "Free text the student typed; may be empty."}
+        },
+        required: ["id", "name", "email", "programme", "campus"]
+      },
+      ReadStatus: {
+        type: "object",
+        properties: {read: {type: "boolean"}},
+        required: ["read"]
+      },
       // -------------------------------------------------------- Shared shapes
       Error: {
         type: "object",
@@ -647,12 +739,18 @@ export default {
           location: { type: "string", example: "Bolzano / Bozen" },
           price: {
             type: "string",
-            description: "Display text, not a number. Administrator writes are normalised to `€<amount> / month`.",
+            description: "Display text: a normalised monthly amount or Contact for price.",
             example: "€450.00 / month"
           },
           type: { type: "string", example: "Shared room" },
           description: { type: "string", example: "Illustrative student accommodation example. Verify details independently." },
           contact: { type: "string", description: "Empty string when not provided.", example: "housing@example.com" },
+          image: {type:"string",description:"Official provider photo HTTPS URL"},
+          source_url: {type:"string",description:"Official provider HTTPS URL"},
+          photo_credit: {type:"string"},
+          price_kind: {type:"string",description:"Price provenance: published, provincial, historical, estimate or admin."},
+          price_url: {type:"string",description:"HTTPS pricing reference"},
+          price_basis: {type:"string",description:"Price unit or basis, e.g. per student or per apartment"},
           source_note: {
             type: "string",
             description: "Verification notice. Defaults server-side when an administrator leaves it blank.",
@@ -694,12 +792,18 @@ export default {
           location: { type: "string", example: "Bolzano / Bozen" },
           price: {
             type: "string",
-            description: "A number, optionally with a euro sign or a `/ month` suffix. Stored normalised as `€<amount> / month`.",
+            description: "A numeric monthly amount or Contact for price.",
             example: "580"
           },
           type: { type: "string", example: "Single room" },
           description: { type: "string", example: "Illustrative example. Availability and utilities are not verified." },
           contact: { type: "string", description: "Optional.", example: "housing@example.com" },
+          image: {type:"string",description:"Official provider photo HTTPS URL"},
+          source_url: {type:"string",description:"Official provider HTTPS URL"},
+          photo_credit: {type:"string"},
+          price_kind: {type:"string",description:"Price provenance: published, provincial, historical, estimate or admin."},
+          price_url: {type:"string",description:"HTTPS pricing reference"},
+          price_basis: {type:"string",description:"Price unit or basis, e.g. per student or per apartment"},
           source_note: {
             type: "string",
             description: "Optional. Defaults to a verification notice when blank, so a listing is never published without one.",
@@ -797,78 +901,6 @@ export default {
       },
 
       // -------------------------------------------------------- Announcements
-      Notification: {
-        type: "object",
-        description: "One recipient's copy of a send, flattened with the send's text.",
-        properties: {
-          id: {type: "integer"},
-          title: {type: "string"},
-          description: {type: "string"},
-          sender: {type: "string", description: "The administrator's name, or \"A platform administrator.\" once that account is gone."},
-          created_at: {type: "string"},
-          read_at: {type: ["string", "null"], description: "Null until the student opens it; the first timestamp is kept."}
-        },
-        required: ["id", "title", "description", "sender", "created_at", "read_at"]
-      },
-
-      NotificationBatch: {
-        type: "object",
-        description: "A send, as the administration screen lists it.",
-        properties: {
-          id: {type: "integer"},
-          title: {type: "string"},
-          description: {type: "string"},
-          created_at: {type: "string"},
-          sender: {type: "string"},
-          recipients: {type: "integer"},
-          read: {type: "integer"}
-        },
-        required: ["id", "title", "description", "created_at", "sender", "recipients", "read"]
-      },
-
-      NotificationInput: {
-        type: "object",
-        properties: {
-          title: {type: "string", maxLength: 5000},
-          description: {type: "string", maxLength: 5000},
-          recipientIds: {
-            type: "array",
-            minItems: 1,
-            items: {type: "integer", minimum: 1},
-            description: "Student ids. Duplicates are de-duplicated; any id that is not a student rejects the whole send."
-          }
-        },
-        required: ["title", "description", "recipientIds"]
-      },
-
-      SentNotification: {
-        type: "object",
-        properties: {
-          id: {type: "integer", description: "The send's id."},
-          recipients: {type: "integer", description: "Copies written, after de-duplication."}
-        },
-        required: ["id", "recipients"]
-      },
-
-      StudentSummary: {
-        type: "object",
-        description: "A student as the administration screen sees them. Never carries role or password_hash.",
-        properties: {
-          id: {type: "integer"},
-          name: {type: "string"},
-          email: {type: "string"},
-          programme: {type: "string", description: "Free text the student typed; may be empty."},
-          campus: {type: "string", description: "Free text the student typed; may be empty."}
-        },
-        required: ["id", "name", "email", "programme", "campus"]
-      },
-
-      ReadStatus: {
-        type: "object",
-        properties: {read: {type: "boolean"}},
-        required: ["read"]
-      },
-
       Announcement: {
         type: "object",
         properties: {

@@ -1,39 +1,33 @@
-import React, { useEffect, useState } from "react";
-import { ArrowUpRight, House, ShieldCheck, MapPin } from "lucide-react";
-import PageHero from "../components/layout/PageHero";
-import FavouriteButton from "../components/FavouriteButton";
+import React, { useState } from 'react';
+import { ArrowUpRight, House, ShieldCheck, MapPin, Search, SlidersHorizontal, Heart } from 'lucide-react';
+import PageHero from '../components/layout/PageHero';
+import AccommodationPhoto from '../components/AccommodationPhoto';
+import FavouriteButton from '../components/FavouriteButton';
 
-export default function Housing({items = [], navigate, favourites = false, savedIds = new Set(), busyIds = new Set(), favouritesLoading = false, onToggle}) {
-  const [location,setLocation]=useState("");
-  const [min,setMin]=useState("");
-  const [max,setMax]=useState("");
-  const invalid=min!=="" && max!=="" && Number(min)>Number(max);
-  const filtered=invalid?[]:items.filter(x=>x.location.toLowerCase().includes(location.trim().toLowerCase()) && (min===""||x.monthlyPrice>=Number(min)) && (max===""||x.monthlyPrice<=Number(max)));
-  return <>
-    <PageHero kicker={favourites ? "YOUR SHORTLIST" : "SETTLE INTO SOUTH TYROL"} title={favourites ? <>Places worth <em>remembering.</em></> : <>Find a place to call <em>your own.</em></>} subtitle={favourites ? "All the places you saved, together in one place. Compare options and verify details with providers." : "Explore accommodation examples and remember to verify availability, contracts and prices directly with each provider."}/>
-    <section className="section content-section">
-      <div className="housing-alert"><ShieldCheck size={20}/><div><b>Important: verify every offer independently</b><p>Accommodation availability and prices change frequently. Listings may include illustrative examples. Verify details with the provider before making arrangements.</p></div></div>
-      <div className="section-heading-row"><div><div className="section-kicker">{favourites ? "SAVED ACCOMMODATION" : "BROWSE ACCOMMODATION"}</div><h2>{favourites ? <>Your <em>favourites.</em></> : <>Accommodation <em>around unibz.</em></>}</h2></div><span className="count-pill">{filtered.length} LISTINGS</span></div>
-      <div className="s2-panel s2-filters"><label>Location<input value={location} onChange={e=>setLocation(e.target.value)} placeholder="Bolzano, Bressanone…"/></label><label>Minimum price (€)<input type="number" min="0" value={min} onChange={e=>setMin(e.target.value)}/></label><label>Maximum price (€)<input type="number" min="0" value={max} onChange={e=>setMax(e.target.value)}/></label><button className="btn btn-outline" onClick={()=>{setLocation("");setMin("");setMax("")}}>Reset filters</button></div>{invalid&&<p role="alert">Minimum price must not exceed maximum price.</p>}<div className="housing-grid">
-        {filtered.length === 0 ? (
-          <div className="housing-empty"><House size={30}/><h3>{favourites && items.length === 0 ? "No favourites yet" : "No matching accommodation"}</h3><p>{favourites && items.length === 0 ? "Browse accommodation and tap the heart to save places here." : "Try changing or clearing your filters."}</p>{favourites && items.length === 0 && <button className="btn btn-primary" onClick={() => navigate("housing")}>Browse accommodation</button>}</div>
-        ) : filtered.map((item,i)=>(
-          <article className="housing-card" key={item.id}>
-            <div className={`housing-image housing-${(i%3)+1}`}>
-              <span>ACCOMMODATION</span><House size={46}/>
-              <small className="housing-photo-caption">Illustrative accommodation image</small>
-            </div>
-            <div className="housing-body">
-              <div className="housing-meta"><span className="housing-type">{item.type || "Accommodation"}</span><span><MapPin size={13}/>{item.location}</span></div>
-              <h3>{item.title}</h3>
-              <p>{item.description}</p>
-              <div className="housing-bottom"><strong>{item.price}</strong><FavouriteButton item={item} saved={savedIds.has(item.id)} busy={favouritesLoading || busyIds.has(item.id)} onToggle={onToggle}/></div>
-              <p className="housing-demo-note">{item.sourceNote || "Demo data — availability and price have not been verified."}</p>
-            <button className="btn btn-primary" onClick={()=>navigate(`housing/${item.id}`)}>View details</button></div>
-          </article>
-        ))}
-      </div>
-      {!favourites && <div className="official-housing"><div><div className="section-kicker light">USEFUL RESOURCES</div><h2>Start with the <em>right sources.</em></h2><p>Use official university information to understand student services and accommodation guidance. Always verify listing details independently.</p></div><div className="official-links"><a href="https://www.unibz.it/en/" target="_blank" rel="noreferrer">unibz official website <ArrowUpRight size={16}/></a><a href="https://www.unibz.it/en/applicants/international/" target="_blank" rel="noreferrer">International student information <ArrowUpRight size={16}/></a></div></div>}
-    </section>
-  </>;
+export const priceLabels = {published:'Published rent', provincial:'Provincial rate', historical:'Historical reference', estimate:'Budget estimate', admin:'Listed price'};
+export function ListingPrice({item}) {
+  const known=item.monthlyPrice!==null && item.monthlyPrice!==undefined;
+  return <div className="listing-price"><div><strong>{known?`${item.price_kind==='estimate'||item.price_kind==='historical'?'≈ ':''}€${Number(item.monthlyPrice).toLocaleString('en-IE',{maximumFractionDigits:2})}`:item.price}</strong>{known&&<span> / month</span>}</div><small>{item.price_basis||'Monthly rent'}</small><span className={'price-quality '+(item.price_kind||'admin')}>{priceLabels[item.price_kind]||'Listed price'}</span></div>;
+}
+export default function Housing({items=[],navigate,favourites=false,savedIds=new Set(),busyIds=new Set(),favouritesLoading=false,onToggle}) {
+  const [query,setQuery]=useState(''),[min,setMin]=useState(''),[max,setMax]=useState(''),[type,setType]=useState(''),[sort,setSort]=useState('recommended');
+  const invalid=(min!==''&&Number(min)<0)||(max!==''&&Number(max)<0)||(min!==''&&max!==''&&Number(min)>Number(max));
+  const types=[...new Set(items.map(x=>x.type))].filter(Boolean).sort();
+  const filtered=invalid?[]:items.filter(x=>`${x.title} ${x.location} ${x.description}`.toLowerCase().includes(query.trim().toLowerCase())&&(!type||x.type===type)&&((min===''&&max==='')||(x.monthlyPrice!=null&&(min===''||x.monthlyPrice>=Number(min))&&(max===''||x.monthlyPrice<=Number(max)))));
+  if(sort==='low'||sort==='high') filtered.sort((a,b)=>a.monthlyPrice==null?(b.monthlyPrice==null?0:1):b.monthlyPrice==null?-1:(sort==='low'?1:-1)*(a.monthlyPrice-b.monthlyPrice));
+  if(sort==='name')filtered.sort((a,b)=>a.title.localeCompare(b.title));
+  const reset=()=>{setQuery('');setMin('');setMax('');setType('');setSort('recommended')};
+  return <><PageHero kicker={favourites?'YOUR SHORTLIST':'STUDENT HOUSING / SOUTH TYROL'} title={favourites?<>My saved <em>accommodations.</em></>:<>Find your place <em>in South Tyrol.</em></>} subtitle={favourites?'Compare the residences you have saved and continue your search.':'Compare student residences, plan your monthly budget and ask our student support team for guidance.'}/>
+  <section className="section content-section housing-directory">
+    <div className="directory-heading"><div><div className="section-kicker">{favourites?'SAVED ACCOMMODATION':'THE HOUSING DIRECTORY'}</div><h2>{favourites?`Saved places (${items.length})`:'Explore student residences'}</h2><p>Real residences, useful contacts and transparent pricing.</p></div>{!favourites&&<button className="btn btn-outline" onClick={()=>navigate('favourites')}><Heart size={17}/> My favourites</button>}</div>
+    {(!favourites||items.length>6)&&<div className="directory-filters" aria-label="Filter accommodation"><label className="directory-search">Search residence or location<div><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="e.g. Bolzano, Ferrari Tower"/></div></label><label>Room type<select value={type} onChange={e=>setType(e.target.value)}><option value="">All types</option>{types.map(t=><option key={t}>{t}</option>)}</select></label><label>Min. (€)<input type="number" min="0" value={min} onChange={e=>setMin(e.target.value)} placeholder="0"/></label><label>Max. (€)<input type="number" min="0" value={max} onChange={e=>setMax(e.target.value)} placeholder="Any"/></label><button className="btn btn-outline" onClick={reset}>Clear filters</button></div>}
+    {invalid&&<p className="s2-error" role="alert">Enter a valid monthly price range.</p>}
+    <div className="directory-results"><span><b>{filtered.length}</b> {filtered.length===1?'residence option':'residence options'}</span><label><SlidersHorizontal size={16}/> Sort by <select value={sort} onChange={e=>setSort(e.target.value)}><option value="recommended">Recommended</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="name">Name A–Z</option></select></label></div>
+    <div className="housing-grid directory-grid">{filtered.length?filtered.map(item=><article className="housing-card directory-card" key={item.id}>
+      <div className="directory-visual"><AccommodationPhoto item={item}/><span className="directory-type">{item.type||'Accommodation'}</span><div className="directory-save"><FavouriteButton item={item} saved={savedIds.has(item.id)} busy={favouritesLoading||busyIds.has(item.id)} onToggle={onToggle}/></div></div>
+      <div className="housing-body directory-body"><div className="directory-location"><MapPin size={15}/>{item.location}</div><h3>{item.title}</h3><p className="directory-description">{item.description}</p><div className="directory-footer"><ListingPrice item={item}/><div className="directory-actions"><button className="btn btn-primary" onClick={()=>navigate(`housing/${item.id}`)}>View details <ArrowUpRight size={16}/></button>{item.source_url&&<a href={item.source_url} className="directory-source" target="_blank" rel="noreferrer" aria-label={`Official website: ${item.title}`}>Official site <ArrowUpRight size={14}/></a>}</div></div></div>
+    </article>):<div className="housing-empty"><House size={30}/><h3>{favourites&&!items.length?'No favourites yet':'No matching accommodation'}</h3><p>{favourites&&!items.length?'Save a residence to start your shortlist.':'Try changing the filters.'}</p><button className="btn btn-outline" onClick={favourites&&!items.length?()=>navigate('housing'):reset}>{favourites&&!items.length?'Browse accommodation':'Clear filters'}</button></div>}</div>
+    <div className="directory-note"><ShieldCheck size={23}/><div><strong>Plan with confidence, verify before booking.</strong><p>Published and provincial rates are sourced. Historical rates and budget estimates are not current offers. Availability, eligibility and final rent must be confirmed with the provider. Photos show real residences; open the details for photo and price sources.</p></div></div>
+    {!favourites&&<div className="official-housing"><div><div className="section-kicker light">NEED MORE SUPPORT?</div><h2>Start with the <em>right sources.</em></h2><p>Find official guidance on applying for student housing and contact the student support team.</p></div><div className="official-links"><a href="https://diritto-allo-studio.provincia.bz.it/it/alloggi-studenti" target="_blank" rel="noreferrer">Provincial student housing <ArrowUpRight size={16}/></a><a href="https://www.unibz.it/en/" target="_blank" rel="noreferrer">unibz official website <ArrowUpRight size={16}/></a></div></div>}
+  </section></>;
 }
