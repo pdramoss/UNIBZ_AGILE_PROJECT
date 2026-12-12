@@ -31,7 +31,7 @@ This update is limited to the five Sprint 1 stories in Deliverable 02: US-01 to 
 - No accommodation detail page, search, filters, favourites, booking or administration features were added.
 
 ## Explicitly outside this update
-Sprint 2 and Sprint 3 stories remain out of scope: administrator content management, accommodation detail pages, search/filter, favourites, inquiries and notifications.
+Sprint 2 and Sprint 3 stories were out of scope at the time of writing: administrator content management, accommodation detail pages, search/filter, favourites, inquiries and notifications. All except inquiries have since shipped — see `SPRINT2_SCOPE_AND_CHANGES.md` and `SPRINT3_SCOPE_AND_CHANGES.md`.
 
 ## Validation
 The edited JSX files passed syntax parsing with Babel, and the backend JavaScript files passed `node --check`. A full Vite build could not be completed in this environment because the uploaded dependency tree does not contain the Linux Rollup optional binary. On the target Windows machine, run `npm install` in both `server` and `client`, then follow the README startup steps.

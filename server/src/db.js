@@ -56,3 +56,7 @@ db.transaction(()=>{
   add.run('Student resources','Study and campus resources','Find official study information, contacts and procedures.','','https://www.unibz.it/en/','');
   db.prepare('INSERT INTO migrations VALUES (?)').run('sprint2-content');
 })();
+
+// Sprint 3 additive migration; a send owns the message, one row per recipient owns delivery.
+db.exec(`CREATE TABLE IF NOT EXISTS notification_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_id INTEGER REFERENCES users(id) ON DELETE SET NULL, title TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL REFERENCES notification_batches(id) ON DELETE CASCADE, recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, read_at TEXT, UNIQUE (batch_id, recipient_id));`);

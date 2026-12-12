@@ -14,4 +14,7 @@ db.transaction(()=>{
  }
  db.prepare('INSERT INTO migrations VALUES (?)').run('demo-listings');
 })();
-console.log('Seed complete. Administrator:',email);
+const studentEmail=process.env.DEMO_STUDENT_EMAIL||'outerheaven_student_001@yopmail.com';
+const studentPassword=process.env.DEMO_STUDENT_PASSWORD||'Goku123!';
+if(!db.prepare('SELECT id FROM users WHERE email=?').get(studentEmail)) db.prepare('INSERT INTO users(name,email,password_hash,role,programme,campus) VALUES (?,?,?,?,?,?)').run('Akira Toriyama',studentEmail,bcrypt.hashSync(studentPassword,12),'student','','');
+console.log('Seed complete. Administrator:',email,'| Demo student:',studentEmail);

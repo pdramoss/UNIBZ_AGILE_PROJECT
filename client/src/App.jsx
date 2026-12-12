@@ -19,6 +19,7 @@ import Housing from "./pages/Housing";
 import Profile from "./pages/Profile";
 import Admin from "./pages/Admin";
 import Announcements from "./pages/Announcements";
+import Notifications from "./pages/Notifications";
 import AccommodationDetails from "./pages/AccommodationDetails";
 
 import AuthModal from "./components/auth/AuthModal";
@@ -28,7 +29,7 @@ import SignInPrompt from "./components/auth/SignInPrompt";
 const official = "https://www.unibz.it/en/";
 
 export default function App() {
-  const validPages = ["home", "university", "guide", "housing", "favourites", "profile", "announcements", "admin"];
+  const validPages = ["home", "university", "guide", "housing", "favourites", "notifications", "profile", "announcements", "admin"];
   const isValid = key => validPages.includes(key) || /^housing\/\d+$/.test(key);
   const pageFromHash = () => {
     const key = window.location.hash.replace(/^#\/?/, "") || "home";
@@ -45,6 +46,7 @@ export default function App() {
   const [housing, setHousing] = useState([]);
   const [favourites, setFavourites] = useState([]);
   const [favouritesLoading, setFavouritesLoading] = useState(false);
+  const [notifications, setNotifications] = useState([]);
   const [authReady, setAuthReady] = useState(!localStorage.getItem("oh_token"));
   const [busyIds, setBusyIds] = useState(new Set());
   const pendingIds = useRef(new Set());
@@ -95,6 +97,21 @@ export default function App() {
       .finally(() => { if (active) setFavouritesLoading(false); });
     return () => { active = false; };
   }, [user?.id]);
+
+  // Notifications feed the unread badge in the navigation, so the list lives
+  // here rather than in the page. Re-runs on arrival at the page too, so a
+  // message sent while the tab is open shows up without a reload.
+  useEffect(() => {
+    if (!user) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+    request("/notifications")
+      .then(items => { if (active) setNotifications(items); })
+      .catch(error => { if (active) notify(error.message); });
+    return () => { active = false; };
+  }, [user?.id, page === "notifications"]);
 
   const refreshContent = async () => {
     const [u,h] = await Promise.all([request("/universities"),request("/accommodation")]);
@@ -160,6 +177,22 @@ export default function App() {
   };
   const savedIds = new Set(favourites.map(item => item.id));
 
+  const unreadCount = notifications.filter(item => !item.read_at).length;
+
+  const markRead = async (id) => {
+    const previous = notifications;
+    if (previous.find(item => item.id === id)?.read_at) return;
+    const currentSession = session.current;
+    setNotifications(previous.map(item => item.id === id ? {...item, read_at: new Date().toISOString()} : item));
+    try {
+      await request(`/notifications/${id}/read`, {method: "PUT"});
+    } catch (error) {
+      if (session.current !== currentSession) return;
+      setNotifications(previous);
+      notify(error.message);
+    }
+  };
+
   return (
     <div className="app-shell">
 
@@ -190,6 +223,14 @@ export default function App() {
                 onClick={() => navigate(key)}
               >
                 {label}
+                {key === "notifications" && unreadCount > 0 && (
+                  <span
+                    className="nav-badge"
+                    aria-label={`${unreadCount} unread notifications`}
+                  >
+                    {unreadCount}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -248,7 +289,7 @@ export default function App() {
           <div className="breadcrumbs" aria-label="Breadcrumb">
             <button onClick={() => navigate("home")}>Home</button>
             <span aria-hidden="true">/</span>
-            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",favourites:"Favourites",profile:"My Profile",admin:"Administration",announcements:"Announcements"})[page] || "Accommodation details"}</strong>
+            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",favourites:"Favourites",notifications:"Notifications",profile:"My Profile",admin:"Administration",announcements:"Announcements"})[page] || "Accommodation details"}</strong>
           </div>
         )}
         {page === "not-found" && (
@@ -287,6 +328,12 @@ export default function App() {
         )}
 
         {page === "announcements" && <Announcements />}
+
+        {page === "notifications" && (
+          !authReady ? <section className="section content-section"><p>Loading your account…</p></section> :
+          !user ? <section className="section sign-prompt"><h2>Sign in to see your notifications.</h2><p>Messages sent to you by an administrator appear here whenever you sign in.</p><button className="btn btn-primary" onClick={() => {authReturnPage.current = "notifications"; setAuthMode("login"); setAuthOpen(true);}}>Sign in or register</button></section> :
+          <Notifications items={notifications} onOpen={markRead} />
+        )}
         {page.startsWith("housing/") && <AccommodationDetails id={page.split("/")[1]} navigate={navigate} savedIds={savedIds} busyIds={busyIds} favouritesLoading={!authReady || (!!user && favouritesLoading)} onToggle={toggleFavourite} />}
         {page === "admin" && (user?.role === "admin" ? <Admin onChanged={refreshContent}/> : <section className="section content-section"><h2>Administrator access required.</h2></section>)}
         {page === "profile" && (
@@ -395,7 +442,7 @@ export default function App() {
         />
       )}
 
-      {/* Notifications */}
+      {/* Toast */}
       {toast && (
         <div className="toast">
           <CheckCircle2 size={17} />
