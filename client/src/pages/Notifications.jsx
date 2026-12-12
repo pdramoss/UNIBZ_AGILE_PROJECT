@@ -1,22 +1,13 @@
-import React, { useState } from "react";
-import { BellRing, Mail, MailOpen } from "lucide-react";
-import PageHero from "../components/layout/PageHero";
-
-export default function Notifications({items = [], onOpen}) {
- const [openId,setOpenId] = useState(null);
- const toggle = item => {setOpenId(openId===item.id?null:item.id); if(!item.read_at) onOpen(item.id);};
- return <>
-  <PageHero kicker="YOUR MESSAGES" title={<>Messages <em>for you.</em></>} subtitle="Notifications sent to you by platform administrators. Open one to read it in full."/>
-  <section className="section content-section">
-   {items.length===0 ? <div className="s2-panel"><BellRing size={28}/><h2>You have no notifications.</h2><p>Messages sent to you by an administrator will appear here.</p></div> :
-    <div className="s2-table">{items.map(item => <article className={'s2-panel notification-card'+(item.read_at?'':' is-unread')} key={item.id}>
-     <button className="notification-head" onClick={()=>toggle(item)} aria-expanded={openId===item.id}>
-      <span className="notification-icon">{item.read_at ? <MailOpen size={18}/> : <Mail size={18}/>}</span>
-      <span><strong>{item.title}</strong><span className="notification-meta">Sent by {item.sender} · {item.created_at.slice(0,10)}</span></span>
-      {!item.read_at && <span className="notification-dot" aria-label="Unread"/>}
-     </button>
-     {openId===item.id && <p className="s2-description">{item.description}</p>}
-    </article>)}</div>}
-  </section>
- </>;
+import React,{useState} from 'react';
+import {BellRing,Mail,MailOpen,MessagesSquare,CheckCheck} from 'lucide-react';
+import PageHero from '../components/layout/PageHero';
+import {displayDate} from '../components/InquiryConversation';
+export default function Notifications({items=[],onOpen,onAllRead,navigate}){
+ const [openId,setOpenId]=useState(null),[filter,setFilter]=useState('all'),[busy,setBusy]=useState(false);
+ const unread=items.filter(x=>!x.read_at).length;
+ const visible=filter==='unread'?items.filter(x=>!x.read_at||x.id===openId):items;
+ const toggle=item=>{setOpenId(openId===item.id?null:item.id);if(!item.read_at)onOpen(item.id)};
+ async function markAll(){if(busy)return;setBusy(true);try{await onAllRead()}finally{setBusy(false)}}
+ const group=item=>{const day=displayDate(item.created_at).split(',')[0];return day||'Earlier'};
+ return <><PageHero kicker="YOUR MESSAGES" title={<>Messages <em>for you.</em></>} subtitle="Direct messages from administrators and automatic updates to your accommodation inquiries."/><section className="section content-section"><div className="section-heading-row"><h2>Your notifications <span className="count-pill">{unread} unread</span></h2><button className="btn btn-outline" disabled={!unread||busy} onClick={markAll}><CheckCheck size={17}/> {busy?'Updating…':'Mark all as read'}</button></div><div className="s2-tabs polish-tabs">{[['all','All notifications'],['unread',`Unread (${unread})`]].map(([key,label])=><button key={key} aria-pressed={filter===key} className={'btn '+(filter===key?'btn-primary':'btn-outline')} onClick={()=>{setFilter(key);setOpenId(null)}}>{label}</button>)}</div>{!visible.length?<div className="s2-panel polished-empty"><BellRing size={30}/><h2>{items.length?'You are all caught up.':'You have no notifications.'}</h2><p>{items.length?'There are no unread messages.':'New messages and inquiry updates will appear here.'}</p>{items.length>0&&<button className="btn btn-outline" onClick={()=>setFilter('all')}>View all notifications</button>}</div>:<div className="s2-table">{visible.map((item,i)=><React.Fragment key={item.id}>{(i===0||group(visible[i-1])!==group(item))&&<h3 className="notification-date">{group(item)}</h3>}<article className={'s2-panel notification-card s3-notification'+(item.read_at?'':' unread')}><button className="notification-head" onClick={()=>toggle(item)} aria-expanded={openId===item.id}><span className="notification-icon">{item.kind==='inquiry'?<MessagesSquare size={19}/>:item.read_at?<MailOpen size={19}/>:<Mail size={19}/>}</span><span><strong>{item.title}</strong><span className="notification-meta">{item.kind==='inquiry'?'Accommodation inquiry':`Sent by ${item.sender}`} · {displayDate(item.created_at)}</span></span>{!item.read_at&&<span className="notification-dot" aria-label="Unread"/>}</button>{openId===item.id&&<><p className="s2-description">{item.description}</p>{item.inquiry_id&&<button className="btn btn-outline" onClick={()=>navigate(`inquiries/${item.inquiry_id}`)}>View inquiry</button>}</>}</article></React.Fragment>)}</div>}</section></>;
 }

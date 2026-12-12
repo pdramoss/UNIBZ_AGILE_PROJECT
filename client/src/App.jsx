@@ -2,6 +2,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  UserRound,
   ExternalLink,
   LogIn,
   LogOut,
@@ -10,7 +12,7 @@ import {
 } from "lucide-react";
 
 import { request } from "./api";
-import { sections } from "./constants/navigation";
+import { navigationFor } from "./constants/navigation";
 
 import Home from "./pages/Home";
 import University from "./pages/University";
@@ -19,6 +21,7 @@ import Housing from "./pages/Housing";
 import Profile from "./pages/Profile";
 import Admin from "./pages/Admin";
 import Announcements from "./pages/Announcements";
+import MyInquiries from "./pages/MyInquiries";
 import Notifications from "./pages/Notifications";
 import AccommodationDetails from "./pages/AccommodationDetails";
 
@@ -29,8 +32,8 @@ import SignInPrompt from "./components/auth/SignInPrompt";
 const official = "https://www.unibz.it/en/";
 
 export default function App() {
-  const validPages = ["home", "university", "guide", "housing", "favourites", "notifications", "profile", "announcements", "admin"];
-  const isValid = key => validPages.includes(key) || /^housing\/\d+$/.test(key);
+  const validPages = ["home", "university", "guide", "housing", "favourites", "profile", "announcements", "admin", "inquiries", "notifications"];
+  const isValid = key => validPages.includes(key) || /^(housing|inquiries)\/\d+$/.test(key);
   const pageFromHash = () => {
     const key = window.location.hash.replace(/^#\/?/, "") || "home";
     return isValid(key) ? key : "not-found";
@@ -40,13 +43,17 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState("login");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef(null);
+  const accountButtonRef = useRef(null);
+  const mobileButtonRef = useRef(null);
   const [toast, setToast] = useState("");
   const [profile, setProfile] = useState(null);
   const [university, setUniversity] = useState(null);
   const [housing, setHousing] = useState([]);
+  const [notifications,setNotifications]=useState([]);
   const [favourites, setFavourites] = useState([]);
   const [favouritesLoading, setFavouritesLoading] = useState(false);
-  const [notifications, setNotifications] = useState([]);
   const [authReady, setAuthReady] = useState(!localStorage.getItem("oh_token"));
   const [busyIds, setBusyIds] = useState(new Set());
   const pendingIds = useRef(new Set());
@@ -55,11 +62,28 @@ export default function App() {
 
   // Keep the visible page in sync with browser navigation and direct links.
   useEffect(() => {
-    const onHashChange = () => setPage(pageFromHash());
+    const onHashChange = () => { setPage(pageFromHash()); setAccountOpen(false); setMobileOpen(false); };
     window.addEventListener("hashchange", onHashChange);
     if (!window.location.hash) window.history.replaceState(null, "", "#/home");
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  // Close the account disclosure on outside click or Escape; return focus on Escape.
+  useEffect(() => {
+    if (!accountOpen && !mobileOpen) return;
+    const outside = event => {
+      if (accountOpen && !accountRef.current?.contains(event.target)) setAccountOpen(false);
+      if (mobileOpen && !event.target.closest?.(".nav-wrap")) setMobileOpen(false);
+    };
+    const escape = event => {
+      if (event.key !== "Escape") return;
+      if (accountOpen) { setAccountOpen(false); accountButtonRef.current?.focus(); }
+      if (mobileOpen) { setMobileOpen(false); mobileButtonRef.current?.focus(); }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [accountOpen, mobileOpen]);
 
   // Load application data and authenticate existing user
   useEffect(() => {
@@ -98,21 +122,26 @@ export default function App() {
     return () => { active = false; };
   }, [user?.id]);
 
-  // Notifications feed the unread badge in the navigation, so the list lives
-  // here rather than in the page. Re-runs on arrival at the page too, so a
-  // message sent while the tab is open shows up without a reload.
-  useEffect(() => {
-    if (!user) {
-      setNotifications([]);
-      return;
-    }
-    let active = true;
-    request("/notifications")
-      .then(items => { if (active) setNotifications(items); })
-      .catch(error => { if (active) notify(error.message); });
-    return () => { active = false; };
-  }, [user?.id, page === "notifications"]);
-
+  useEffect(()=>{setNotifications([])},[user?.id]);
+  // One feed for direct messages and inquiry updates. Fetch when the page changes and every 15s.
+  useEffect(()=>{
+    if(user?.role!=="student"){setNotifications([]);return;}
+    let active=true;
+    let running=false;
+    const load=async()=>{if(running)return;running=true;try{const rows=await request('/notifications');if(active)setNotifications(rows);}catch(e){if(active)console.error(e.message);}finally{running=false;}};
+    load();const timer=window.setInterval(load,15000);
+    return()=>{active=false;window.clearInterval(timer)};
+  },[user?.id,user?.role,page === "notifications"]);
+  const markRead=async id=>{
+    const current=session.current;
+    try{await request(`/notifications/${id}/read`,{method:'PUT'});const rows=await request('/notifications');if(session.current===current)setNotifications(rows);}catch(e){if(session.current===current)notify(e.message);}
+  };
+  const markAllRead=async()=>{
+    const current=session.current;
+    try {const ids=notifications.filter(n=>!n.read_at).map(n=>n.id); await Promise.all(ids.map(id=>request(`/notifications/${id}/read`,{method:'PUT'}))); const rows=await request('/notifications');if(session.current===current)setNotifications(rows);}
+    catch(e){if(session.current===current){notify(e.message);try{const rows=await request('/notifications');if(session.current===current)setNotifications(rows);}catch{}}}
+  };
+  const unreadCount=notifications.filter(n=>!n.read_at).length;
   const refreshContent = async () => {
     const [u,h] = await Promise.all([request("/universities"),request("/accommodation")]);
     setUniversity(u); setHousing(h);
@@ -130,9 +159,10 @@ export default function App() {
     setPage(next);
     if (window.location.hash !== `#/${next}`) window.location.hash = `/${next}`;
     setMobileOpen(false);
+    setAccountOpen(false);
     window.scrollTo({
       top: 0,
-      behavior: "smooth"
+      behavior: "instant"
     });
   };
 
@@ -177,24 +207,9 @@ export default function App() {
   };
   const savedIds = new Set(favourites.map(item => item.id));
 
-  const unreadCount = notifications.filter(item => !item.read_at).length;
-
-  const markRead = async (id) => {
-    const previous = notifications;
-    if (previous.find(item => item.id === id)?.read_at) return;
-    const currentSession = session.current;
-    setNotifications(previous.map(item => item.id === id ? {...item, read_at: new Date().toISOString()} : item));
-    try {
-      await request(`/notifications/${id}/read`, {method: "PUT"});
-    } catch (error) {
-      if (session.current !== currentSession) return;
-      setNotifications(previous);
-      notify(error.message);
-    }
-  };
-
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content" onClick={event => {event.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
 
       {/* Navigation */}
       <header className="topbar">
@@ -211,53 +226,39 @@ export default function App() {
             />
           </button>
 
-          <nav className={`nav-links ${mobileOpen ? "open" : ""}`}>
-            {[...sections, ...(user?.role === "admin" ? [["Admin", "admin"]] : [])].map(([label, key]) => (
+          <nav id="main-navigation" aria-label="Main navigation" className={`nav-links ${mobileOpen ? "open" : ""}`}>
+            {navigationFor(user?.role).map(([label, key]) => (
               <button
                 key={key}
                 className={
-                  page === key
+                  (page === key || page.startsWith(key+"/"))
                     ? "nav-link active"
                     : "nav-link"
                 }
+                aria-current={(page === key || page.startsWith(key+"/")) ? "page" : undefined}
                 onClick={() => navigate(key)}
               >
-                {label}
-                {key === "notifications" && unreadCount > 0 && (
-                  <span
-                    className="nav-badge"
-                    aria-label={`${unreadCount} unread notifications`}
-                  >
-                    {unreadCount}
-                  </span>
-                )}
+                {label}{key==="notifications"&&unreadCount>0&&<span className="nav-badge" aria-label={`${unreadCount} unread notifications`}>{unreadCount}</span>}
               </button>
             ))}
           </nav>
 
           <div className="nav-actions">
             {user ? (
-              <>
-                <button
-                  className="user-chip"
-                  onClick={() => navigate("profile")}
-                  aria-label="Open your profile"
-                >
-                  <span className="avatar">
-                    {user.name?.[0]?.toUpperCase()}
-                  </span>
-                  <span>{user.name.split(" ")[0]}</span>
+              <div className="account-menu" ref={accountRef}>
+                <button ref={accountButtonRef} className="user-chip account-trigger" type="button"
+                  onClick={() => { setAccountOpen(v => !v); setMobileOpen(false); }}
+                  aria-label="Account options" aria-expanded={accountOpen} aria-controls="account-options">
+                  <span className="avatar">{user.name?.[0]?.toUpperCase() || "U"}</span>
+                  <span className="account-name">{user.name?.split(" ")[0] || "Account"}</span>
+                  <ChevronDown size={15} className={accountOpen ? "account-chevron rotated" : "account-chevron"}/>
                 </button>
-
-                <button
-                  className="btn btn-outline btn-small"
-                  onClick={logout}
-                  aria-label="Sign out of your account"
-                >
-                  <LogOut size={15} />
-                  Logout
-                </button>
-              </>
+                {accountOpen && <div className="account-popover" id="account-options">
+                  <div className="account-info"><strong>{user.name}</strong><span>{user.role === "admin" ? "Administrator" : "Student"}</span></div>
+                  <button type="button" onClick={() => navigate("profile")}><UserRound size={17}/> My Profile</button>
+                  <button type="button" className="account-logout" onClick={logout}><LogOut size={17}/> Logout</button>
+                </div>}
+              </div>
             ) : (
               <button
                 className="btn btn-primary btn-small"
@@ -274,8 +275,11 @@ export default function App() {
 
           <button
             className="mobile-toggle"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            aria-label="Toggle menu"
+            ref={mobileButtonRef}
+            onClick={() => { setMobileOpen(v => !v); setAccountOpen(false); }}
+            aria-label="Toggle navigation"
+            aria-expanded={mobileOpen}
+            aria-controls="main-navigation"
           >
             {mobileOpen ? <X /> : <Menu />}
           </button>
@@ -284,13 +288,13 @@ export default function App() {
       </header>
 
       {/* Main pages */}
-      <main>
-        {page !== "home" && page !== "not-found" && (
-          <div className="breadcrumbs" aria-label="Breadcrumb">
-            <button onClick={() => navigate("home")}>Home</button>
-            <span aria-hidden="true">/</span>
-            <strong>{({university:"The University",guide:"Student Guide",housing:"Accommodation",favourites:"Favourites",notifications:"Notifications",profile:"My Profile",admin:"Administration",announcements:"Announcements"})[page] || "Accommodation details"}</strong>
-          </div>
+      <main id="main-content" tabIndex={-1}>
+        {page.startsWith("housing/") && (
+          <nav className="breadcrumbs" aria-label="Breadcrumb">
+            <button onClick={() => navigate("home")}>Home</button><span aria-hidden="true">/</span>
+            <button onClick={() => navigate("housing")}>Accommodation</button><span aria-hidden="true">/</span>
+            <strong>Details</strong>
+          </nav>
         )}
         {page === "not-found" && (
           <section className="not-found">
@@ -303,6 +307,8 @@ export default function App() {
         {page === "home" && (
           <Home
             navigate={navigate}
+            user={user}
+            authReady={authReady}
             openAuth={() => {
               setAuthMode("register");
               setAuthOpen(true);
@@ -328,14 +334,14 @@ export default function App() {
         )}
 
         {page === "announcements" && <Announcements />}
-
-        {page === "notifications" && (
+        {page.startsWith("housing/") && <AccommodationDetails key={page} user={user} authReady={authReady} openAuth={()=>{authReturnPage.current=page;setAuthMode("login");setAuthOpen(true);}} id={page.split("/")[1]} navigate={navigate} savedIds={savedIds} busyIds={busyIds} favouritesLoading={!authReady || (!!user && favouritesLoading)} onToggle={toggleFavourite} />}
+        {(page === "inquiries" || page.startsWith("inquiries/") || page === "notifications") && (
           !authReady ? <section className="section content-section"><p>Loading your account…</p></section> :
-          !user ? <section className="section sign-prompt"><h2>Sign in to see your notifications.</h2><p>Messages sent to you by an administrator appear here whenever you sign in.</p><button className="btn btn-primary" onClick={() => {authReturnPage.current = "notifications"; setAuthMode("login"); setAuthOpen(true);}}>Sign in or register</button></section> :
-          <Notifications items={notifications} onOpen={markRead} />
+          !user ? <section className="section sign-prompt"><h2>Sign in to continue.</h2><button className="btn btn-primary" onClick={()=>{authReturnPage.current=page;setAuthMode("login");setAuthOpen(true);}}>Sign in</button></section> :
+          user.role !== "student" ? <section className="section content-section"><h2>Student access required.</h2></section> :
+          page === "notifications" ? <Notifications key={user.id} items={notifications} onOpen={markRead} onAllRead={markAllRead} navigate={navigate}/> : <MyInquiries key={user.id} id={page.split("/")[1]} navigate={navigate} housing={housing}/>
         )}
-        {page.startsWith("housing/") && <AccommodationDetails id={page.split("/")[1]} navigate={navigate} savedIds={savedIds} busyIds={busyIds} favouritesLoading={!authReady || (!!user && favouritesLoading)} onToggle={toggleFavourite} />}
-        {page === "admin" && (user?.role === "admin" ? <Admin onChanged={refreshContent}/> : <section className="section content-section"><h2>Administrator access required.</h2></section>)}
+        {page === "admin" && (!authReady ? <section className="section content-section"><p>Loading your account…</p></section> : user?.role === "admin" ? <Admin onChanged={refreshContent}/> : <section className="section content-section"><h2>Administrator access required.</h2></section>)}
         {page === "profile" && (
           user ? (
             <Profile
@@ -442,7 +448,7 @@ export default function App() {
         />
       )}
 
-      {/* Toast */}
+      {/* Notifications */}
       {toast && (
         <div className="toast">
           <CheckCircle2 size={17} />
