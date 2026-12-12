@@ -10,7 +10,7 @@ Goal: Enable administrators to manage university information, announcements and 
 | US-09 | 2 | Dedicated hash-linked accommodation detail page |
 | US-10 | 5 | Combined location and monthly price filters, reset and empty results |
 
-Total: 18 SP. Favourites, inquiries and personal notifications remain Sprint 3 scope.
+Total: 18 SP. Favourites, inquiries and personal notifications were Sprint 3 scope at the time of writing; favourites (US-11) and notifications (US-12) have since shipped — see `SPRINT3_SCOPE_AND_CHANGES.md`. Inquiries remain unstarted.
 
 ## Setup
 Use Node.js 22 LTS. In `server`, run `npm ci`, copy `.env.example` to `.env`, set a private JWT secret and optionally change the local demo administrator credentials, then `npm run seed` and `npm run dev`. In a second terminal, in `client`, run `npm ci` and `npm run dev`. Open the Vite URL (normally http://localhost:5173). Default local demo login: admin@outerheaven.local / Admin123! (not for production).

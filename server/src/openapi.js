@@ -148,6 +148,7 @@ export default {
     { name: "Profile", description: "The signed-in user's own profile. No route takes a user id." },
     { name: "Content", description: "Public reads for the student-facing pages." },
     { name: "Favourites", description: "The signed-in user's saved accommodation." },
+    { name: "Notifications", description: "Messages an administrator addressed to the signed-in student." },
     { name: "Admin", description: "Content management. Requires an administrator token." }
   ],
 
@@ -365,6 +366,44 @@ export default {
       }
     },
 
+    // --------------------------------------------------------- Notifications
+    "/notifications": {
+      get: {
+        tags: ["Notifications"],
+        summary: "List the student's own notifications",
+        description: "Scoped to the caller by recipient_id in the query itself. `sender` is the administrator's name, or \"A platform administrator.\" when that account has since been deleted.",
+        operationId: "listNotifications",
+        security: secured,
+        responses: {
+          200: jsonResponse("The caller's notifications, newest send first.", arrayOf("Notification")),
+          401: errorResponse("Sign-in required.")
+        }
+      }
+    },
+
+    "/notifications/{id}/read": {
+      parameters: [{
+        name: "id",
+        in: "path",
+        required: true,
+        description: "Notification id (one recipient's copy, not the send).",
+        schema: {type: "integer", minimum: 1}
+      }],
+      put: {
+        tags: ["Notifications"],
+        summary: "Mark a notification read",
+        description: "Idempotent; the first read timestamp is kept. A notification belonging to another student answers 404, identical to an unknown id, so the route cannot be used to probe for ids.",
+        operationId: "markNotificationRead",
+        security: secured,
+        responses: {
+          200: jsonResponse("Marked read.", ref("ReadStatus")),
+          400: errorResponse("Invalid notification id."),
+          401: errorResponse("Sign-in required."),
+          404: errorResponse("No notification of the caller's has that id.")
+        }
+      }
+    },
+
     "/announcements": {
       get: {
         tags: ["Content"],
@@ -381,6 +420,74 @@ export default {
     ...adminPaths("accommodation", "accommodation", "AccommodationRow", "AccommodationInput"),
     ...adminPaths("university", "university information", "UniversityInformation", "UniversityInput"),
     ...adminPaths("announcements", "announcement", "Announcement", "AnnouncementInput"),
+
+    "/admin/students": {
+      get: {
+        tags: ["Admin"],
+        summary: "List students",
+        description: "Every student, so the administration screen can filter them locally. Administrators are excluded — they never receive notifications.",
+        operationId: "listStudents",
+        security: secured,
+        responses: {
+          200: jsonResponse("All students.", arrayOf("StudentSummary")),
+          401: errorResponse("Sign-in required."),
+          403: errorResponse("Administrator access required.")
+        }
+      }
+    },
+
+    "/admin/notifications": {
+      get: {
+        tags: ["Admin"],
+        summary: "List notification sends",
+        description: "One row per send, not per recipient, with how many students it reached and how many have read it. Not scoped to the calling administrator.",
+        operationId: "listNotificationBatches",
+        security: secured,
+        responses: {
+          200: jsonResponse("Sends, newest first.", arrayOf("NotificationBatch")),
+          401: errorResponse("Sign-in required."),
+          403: errorResponse("Administrator access required.")
+        }
+      },
+      post: {
+        tags: ["Admin"],
+        summary: "Send a notification to selected students",
+        description: "Recipients are posted as explicit ids, not as a filter, so the send matches the set the administrator was shown. Duplicate ids are de-duplicated. The send and every copy are written in one transaction: if any id is not a student, nothing is written.",
+        operationId: "sendNotification",
+        security: secured,
+        requestBody: jsonBody(ref("NotificationInput")),
+        responses: {
+          201: jsonResponse("Sent.", ref("SentNotification")),
+          400: errorResponse("Missing text, no recipients, or a recipient that is not a student."),
+          401: errorResponse("Sign-in required."),
+          403: errorResponse("Administrator access required.")
+        }
+      }
+    },
+
+    "/admin/notifications/{id}": {
+      parameters: [{
+        name: "id",
+        in: "path",
+        required: true,
+        description: "Send id.",
+        schema: {type: "integer", minimum: 1}
+      }],
+      delete: {
+        tags: ["Admin"],
+        summary: "Retract a notification send",
+        description: "Deletes the send and, by cascade, every recipient's copy — including copies already read. There is no route to retract one recipient's copy or to reword a send.",
+        operationId: "retractNotification",
+        security: secured,
+        responses: {
+          200: jsonResponse("Retracted.", ref("Message")),
+          400: errorResponse("Invalid notification id."),
+          401: errorResponse("Sign-in required."),
+          403: errorResponse("Administrator access required."),
+          404: errorResponse("No send has that id.")
+        }
+      }
+    },
 
     "/admin/summary": {
       get: {
@@ -690,6 +797,78 @@ export default {
       },
 
       // -------------------------------------------------------- Announcements
+      Notification: {
+        type: "object",
+        description: "One recipient's copy of a send, flattened with the send's text.",
+        properties: {
+          id: {type: "integer"},
+          title: {type: "string"},
+          description: {type: "string"},
+          sender: {type: "string", description: "The administrator's name, or \"A platform administrator.\" once that account is gone."},
+          created_at: {type: "string"},
+          read_at: {type: ["string", "null"], description: "Null until the student opens it; the first timestamp is kept."}
+        },
+        required: ["id", "title", "description", "sender", "created_at", "read_at"]
+      },
+
+      NotificationBatch: {
+        type: "object",
+        description: "A send, as the administration screen lists it.",
+        properties: {
+          id: {type: "integer"},
+          title: {type: "string"},
+          description: {type: "string"},
+          created_at: {type: "string"},
+          sender: {type: "string"},
+          recipients: {type: "integer"},
+          read: {type: "integer"}
+        },
+        required: ["id", "title", "description", "created_at", "sender", "recipients", "read"]
+      },
+
+      NotificationInput: {
+        type: "object",
+        properties: {
+          title: {type: "string", maxLength: 5000},
+          description: {type: "string", maxLength: 5000},
+          recipientIds: {
+            type: "array",
+            minItems: 1,
+            items: {type: "integer", minimum: 1},
+            description: "Student ids. Duplicates are de-duplicated; any id that is not a student rejects the whole send."
+          }
+        },
+        required: ["title", "description", "recipientIds"]
+      },
+
+      SentNotification: {
+        type: "object",
+        properties: {
+          id: {type: "integer", description: "The send's id."},
+          recipients: {type: "integer", description: "Copies written, after de-duplication."}
+        },
+        required: ["id", "recipients"]
+      },
+
+      StudentSummary: {
+        type: "object",
+        description: "A student as the administration screen sees them. Never carries role or password_hash.",
+        properties: {
+          id: {type: "integer"},
+          name: {type: "string"},
+          email: {type: "string"},
+          programme: {type: "string", description: "Free text the student typed; may be empty."},
+          campus: {type: "string", description: "Free text the student typed; may be empty."}
+        },
+        required: ["id", "name", "email", "programme", "campus"]
+      },
+
+      ReadStatus: {
+        type: "object",
+        properties: {read: {type: "boolean"}},
+        required: ["read"]
+      },
+
       Announcement: {
         type: "object",
         properties: {

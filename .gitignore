@@ -13,3 +13,4 @@ server/data/*.db
 # Local agent/tooling artifacts
 CLAUDE.md
 graphify-out/
+docs/superpowers/
