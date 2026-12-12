@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, House, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import { request } from '../api';
 import AccommodationPhoto from '../components/AccommodationPhoto';
+import PageHero from '../components/layout/PageHero';
 import InquiryConversation, { displayDate, InquiryStatus } from '../components/InquiryConversation';
 
 const filters = [['all','All'],['active','Active'],['answered','Answered'],['handled','Resolved']];
@@ -35,15 +36,24 @@ export default function MyInquiries({ id, navigate, housing = [] }) {
   const refresh = () => setRevision(r => r+1);
   const row = ready && id ? rows[0] : null;
 
-  return <section className="section content-section inquiry-workspace">
+  return <>
+    <PageHero
+      kicker="ACCOMMODATION / STUDENT SUPPORT"
+      title={id ? <>Your inquiry <em>conversation.</em></> : <>My <em>inquiries.</em></>}
+      subtitle={id ? 'Read replies from the student support team and continue your conversation.' : 'Track your accommodation requests, check their status and read replies from the student support team.'}
+    />
+    <section className="section content-section inquiry-workspace">
     {id ? <button className="inquiry-back" onClick={() => navigate('inquiries')}><ArrowLeft size={17}/> Back to My Inquiries</button> : null}
-    <header className="inquiry-page-heading">
-      <div><span className="section-kicker">ACCOMMODATION</span><h1>{id ? 'Conversation' : 'My Inquiries'}</h1><p>{id ? 'Read replies and continue your conversation.' : 'Track your accommodation requests and replies.'}</p></div>
-      <button className="btn btn-outline inquiry-refresh" disabled={!ready} onClick={refresh}><RefreshCw size={16}/> Refresh</button>
+    <header className="directory-heading">
+      <div>
+        <div className="section-kicker">{id ? 'YOUR MESSAGES' : 'YOUR ACCOMMODATION REQUESTS'}</div>
+        <h2>{id ? 'Conversation history' : 'Your inquiries'}</h2>
+      </div>
+      <button className="btn btn-outline" disabled={!ready} onClick={refresh}><RefreshCw size={16}/> Refresh</button>
     </header>
     {!id && <div className="inquiry-toolbar">
-      <div className="inquiry-filter-tabs" role="group" aria-label="Filter inquiries by status">
-        {filters.map(([value,label]) => <button key={value} type="button" aria-pressed={filter===value} className={filter===value?'selected':''} onClick={()=>setFilter(value)}>{label}{ready&&!error&&<span>{rows.filter(r=>matchesStatus(r,value)).length}</span>}</button>)}
+      <div className="s2-tabs inquiry-status-tabs" role="group" aria-label="Filter inquiries by status">
+        {filters.map(([value,label]) => <button key={value} type="button" aria-pressed={filter===value} className={'btn '+(filter===value?'btn-primary':'btn-outline')} onClick={()=>setFilter(value)}>{label}{ready&&!error&&<span>{rows.filter(r=>matchesStatus(r,value)).length}</span>}</button>)}
       </div>
       <label className="inquiry-search"><Search size={17} aria-hidden="true"/><input aria-label="Search accommodation" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search accommodation"/></label>
     </div>}
@@ -57,5 +67,6 @@ export default function MyInquiries({ id, navigate, housing = [] }) {
         <button className="btn btn-outline inquiry-open" onClick={()=>navigate(`inquiries/${row.id}`)}>View conversation <ArrowRight size={16}/></button>
       </article>})}
     </div>}
-  </section>;
+    </section>
+  </>;
 }

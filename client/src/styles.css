@@ -168,3 +168,14 @@ main:focus{outline:none}
 @media(max-width:1190px){.topbar .nav-actions{margin-left:auto}}
 @media(max-width:640px){.topbar .nav-wrap{padding-inline:14px;gap:8px}.page-hero-inner{padding:24px 20px}.section.content-section{padding-top:24px;padding-bottom:36px}.inquiry-workspace.section{padding:24px 16px 40px}.inquiry-summary{padding:13px;gap:10px}.inquiry-summary-heading{gap:5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* My Inquiries: align with the shared PageHero, directory and notification layouts. */
+.inquiry-workspace.section.content-section{max-width:1180px;padding-inline:30px}
+.inquiry-workspace .directory-heading{margin-bottom:24px}
+.inquiry-workspace .inquiry-toolbar{margin-bottom:22px}
+.inquiry-workspace .inquiry-status-tabs{margin:0;gap:8px;align-items:center}
+.inquiry-workspace .inquiry-status-tabs .btn{min-height:43px;padding:10px 14px;gap:6px}
+.inquiry-workspace .inquiry-status-tabs .btn span{font-size:11px;opacity:.85}
+.inquiry-workspace .inquiry-search{min-height:43px;border-color:#d5e0ea;border-radius:8px}
+@media(max-width:760px){.inquiry-workspace.section.content-section{padding-inline:22px}}
+@media(max-width:650px){.inquiry-workspace .directory-heading{flex-direction:row;align-items:center;flex-wrap:wrap}.inquiry-workspace .inquiry-status-tabs{width:100%}.inquiry-workspace .inquiry-status-tabs .btn{min-height:40px;padding:9px 11px}}
